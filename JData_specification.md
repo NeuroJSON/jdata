@@ -881,8 +881,10 @@ special matrix. The currently supported `"shapeid"` values include
 * `"diag"`: a diagonal matrix, can be a non-square matrix (optional `param1` 
   defines the length of the diagonal elements, must not be more than the smallest 
   value in the `_ArraySize_` vector)
-* `"upper"`: an upper triangular (square) matrix (2-D only)
-* `"lower"`: a lower triangular (square) matrix (2-D only)
+* `"upper"`: an upper triangular matrix (2-D only, may be non-square: the entries with
+    column index >= row index)
+* `"lower"`: a lower triangular matrix (2-D only, may be non-square: the entries with
+    row index >= column index)
 * `"uppersymm"`: a symmetric (square) matrix, only storing the upper triangle (2-D only)
 * `"lowersymm"`: a symmetric (square) matrix, only storing the lower triangle (2-D only)
 
@@ -1121,7 +1123,8 @@ Four additional nodes are added to the annotated array structure
   | `"blosc2blosclz"`   | Blosc2 with BloscLZ internal codec                 |
   | `"blosc2zstd"`      | Blosc2 with Zstandard internal codec               |
   | `"blosc2zlib"`      | Blosc2 with zlib internal codec                    |
-  | `"base64"`          | Base64 encoding only (no compression)              |
+  | `"base64"`          | Base64 encoding (RFC 4648) of the bytes            |
+  | `"identity"`        | the bytes unchanged (no compression)               |
 
   Note: `"zlib"` and `"gzip"` are distinct formats sharing the DEFLATE algorithm
   but differing in header/trailer structure; parsers must not treat them as synonyms.
@@ -1129,16 +1132,30 @@ Four additional nodes are added to the annotated array structure
   internal codec is unspecified, `"blosc2"` defaults to the BloscLZ codec.  The
   `"_ArrayZipOptions_"` field may be used to pass additional Blosc2 parameters such
   as `typesize`, `clevel`, `shuffle`, and `nthreads`.  Additional codecs not listed
-  above may be used; their identifiers should follow the Numcodecs naming convention
+  above may be used; their identifiers should follow the Numcodecs naming convention.
+  `"base64"` is a codec like the others: its output is the Base64 text of its input bytes.
+  It is distinct from the Base64 encoding that a JSON file applies to a binary
+  `"_ArrayZipData_"` (see below), which is not listed here. An array stored without
+  compression uses `"identity"`. In JSON, `"identity"` and `"base64"` give the same text;
+  they differ in binary JData, where `"identity"` stores the raw bytes and `"base64"` their
+  Base64 text.
 * **`_ArrayZipSize_`**: (required) the dimensions of the **pre-processed array**, i.e. the data
   originally stored in `_ArrayData_` in the format specified by `"_ArrayType_"`, 
   before the array binary stream is type-casted to byte stream and compressed.
 * **`_ArrayZipData_`**: (required) in addition, the `"_ArrayData_"` node is replaced by 
   `"_ArrayZipData_"`. In the case of JSON-formatted JData files, 
   `"_ArrayZipData_"` has a string value storing the "Base64" encoded compressed 
-  byte-stream of the pre-processed array. In the case of binary flavored JData, 
-  `"_ArrayZipData_"` directly stores the compressed byte stream of the 
-  pre-processed array without "Base64" encoding.
+  byte-stream of the pre-processed array, unless the codec's output is already text: when
+  the last codec applied is `"base64"`, its output is stored as the string directly (Base64
+  is then applied once, by that codec). An `"identity"` payload is thus the Base64 text of
+  the raw bytes, and so is a `"base64"` one. A parser may accept a sole `"base64"` payload
+  that was Base64-encoded a second time (as some earlier writers did), recognized by its
+  size: once decoded, it is the Base64 text of the pre-processed array's bytes instead of
+  those bytes (Base64 text of `N` bytes is `4*ceil(N/3)` bytes long, never `N` for `N > 0`);
+  this applies only when `"base64"` is the only codec. In the
+  case of binary flavored JData, `"_ArrayZipData_"` directly stores the compressed byte
+  stream of the pre-processed array without "Base64" encoding, as a strongly typed
+  `uint8` array (`[$][U][#]`).
 
 In addition, the following optional parameters may also be used
 
@@ -1614,13 +1631,17 @@ valued byte-stream `"JData specification"` shall be stored as
 `"_ByteStream_":"SkRhdGEgc3BlY2lmaWNhdGlvbg=="`
 
 In the binary JData, a byte-stream shall be encoded using a similar `"name":value` pair where the 
-`value` is represented by an `[H]` marker. As specified in the 
-[BJData Specification (Draft 3)](https://github.com/NeuroJSON/bjdata/blob/master/Binary_JData_Specification.md#high-precision), 
-the `[H]` marker is immediately followed by the length of the byte stream, then followed by 
-the raw binary values of the byte-stream **without Base64 encoding**. The same example above 
-can be stored as
+`value` is a strongly typed array of the `[B]` (byte) type, as specified in the 
+[BJData Specification](https://github.com/NeuroJSON/bjdata/blob/master/Binary_JData_Specification.md#value_byte):
+the `[[][$][B][#]` header and the length of the byte stream are followed by the raw binary 
+values of the byte-stream **without Base64 encoding**. The same example above can be stored as
 
-`[U][12][_ByteStream_][H][U][19][JData specification]`
+`[U][12][_ByteStream_][[][$][B][#][U][19][JData specification]`
+
+Earlier drafts stored the byte stream as an `[H]` (high-precision number) value, which conflicts
+with the meaning of `[H]` in BJData; parsers should also accept `[U][12][_ByteStream_][H][U][19][...]`
+and a strongly typed `uint8` array (`[[][$][U][#]`) as a byte stream, and writers shall use
+the `[B]` form.
 
 The parsing and interpretation of the byte-stream data are application dependent. This is the most 
 generic form of data storage but contains the least data semantic information. One can use this 
