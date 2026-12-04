@@ -1104,7 +1104,8 @@ apply compression. We refer to the data stored in `"_ArrayData_"` as the
 Four additional nodes are added to the annotated array structure
 
 * **`_ArrayZipType_`**: (required) a case-insensitive string-valued leaflet identifying
-  the compression codec.  To ensure unambiguous codec identification across parsers,
+  the compression codec, or a 1-D array of such strings when several codecs are applied
+  one after another (see "Several codecs" below).  To ensure unambiguous codec identification across parsers,
   the normative identifiers follow the
   [Numcodecs codec registry](https://numcodecs.readthedocs.io/en/stable/), which is
   also adopted by Zarr.  The recommended identifiers are:
@@ -1139,6 +1140,28 @@ Four additional nodes are added to the annotated array structure
   compression uses `"identity"`. In JSON, `"identity"` and `"base64"` give the same text;
   they differ in binary JData, where `"identity"` stores the raw bytes and `"base64"` their
   Base64 text.
+
+  **Several codecs.** When `"_ArrayZipType_"` is an array, such as `["base64", "zlib"]`,
+  the codecs are applied one after another: when encoding, from the last (right-most) to
+  the first, each to the output of the one after it; when decoding, from the first
+  (left-most) to the last. `["base64", "zlib"]` is thus zlib compression followed by Base64
+  encoding (note that this is the reverse of the order in which the HTTP header `Content-Encoding`
+  lists them). A single-element array is the same as the string. The following
+  rules apply:
+  - the JSON rule for `"_ArrayZipData_"` below considers the last codec applied (the first
+    in the array): when it is `"base64"`, its text is stored as the string directly;
+  - a codec that needs the array's shape or element type, such as `"labelac"`,
+    `"slabelac"`, and the Blosc2 codecs (by their `typesize`), may only be the first codec applied
+    (the last in the array);
+  - only the output of the first codec applied (the last in the array) has a size known
+    from `"_ArrayZipSize_"`; a parser must decode the other steps without knowing their
+    output size (for `"lz4"`, a raw block, into a buffer that grows);
+  - `"_ArrayZipLevel_"` and `"_ArrayZipOptions_"`, when present, apply to every codec of
+    the array;
+  - `"_ArrayZipEndian_"` and `"_ArrayShuffle_"` apply to the bytes before the first codec
+    applied, and chunks (`"_ArrayChunks_"`) are each encoded by the whole sequence.
+
+  Parsers that do not support several codecs reject an array-valued `"_ArrayZipType_"`.
 * **`_ArrayZipSize_`**: (required) the dimensions of the **pre-processed array**, i.e. the data
   originally stored in `_ArrayData_` in the format specified by `"_ArrayType_"`, 
   before the array binary stream is type-casted to byte stream and compressed.
