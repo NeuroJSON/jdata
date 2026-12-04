@@ -273,6 +273,17 @@
       ],
       "description": "Special matrix/array shape identifier"
     },
+    "ZipCodecDef": {
+      "type": "string",
+      "enum": [
+        "zlib", "gzip", "bz2", "lzma",
+        "zstd", "lz4",
+        "blosc2", "blosc2lz4", "blosc2lz4hc",
+        "blosc2blosclz", "blosc2zstd", "blosc2zlib",
+        "base64", "identity"
+      ],
+      "description": "A codec identifier: 'base64' is Base64 encoding (RFC 4648) of the bytes, 'identity' stores the bytes unchanged (no compression)"
+    },
     "AnnotatedArrayDef": {
       "type": "object",
       "title": "AnnotatedArray",
@@ -386,15 +397,20 @@
           "description": "Tile (chunk) shape for partitioning an array into independently compressible blocks. Two modes depending on array type: (1) Dense real/complex arrays: _ArrayChunks_ is in _ArraySize_ (original) order; the decoder computes tile counts as ceil(_ArraySize_ / _ArrayChunks_) and tiles the row-major permuted intermediate. (2) Non-dense arrays (sparse, complex-sparse, shaped, complex-shaped): _ArrayChunks_ is in _ArrayZipSize_ (processed) coordinate space; the decoder computes tile counts as ceil(_ArrayZipSize_ / _ArrayChunks_). When present, _ArrayZipData_ becomes a 1-D array of per-chunk payloads in row-major tile order. The last chunk along any dimension may be smaller than the declared shape."
         },
         "_ArrayZipType_": {
-          "type": "string",
-          "enum": [
-            "zlib", "gzip", "bz2", "lzma",
-            "zstd", "lz4",
-            "blosc2", "blosc2lz4", "blosc2lz4hc",
-            "blosc2blosclz", "blosc2zstd", "blosc2zlib",
-            "base64"
+          "oneOf": [
+            {
+              "$ref": "#/definitions/ZipCodecDef"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ZipCodecDef"
+              },
+              "minItems": 1,
+              "description": "Several codecs applied one after another: encoding runs from the last (right-most) to the first, decoding from the first to the last; e.g. [\"base64\", \"zlib\"] is zlib compression followed by Base64 encoding"
+            }
           ],
-          "description": "Compression codec identifier. Note: zlib (RFC 1950) and gzip (RFC 1952) are distinct formats. Only Blosc2 (not Blosc v1) is supported. 'blosc2' defaults to the BloscLZ internal codec; 'blosc2lz4' selects LZ4, 'blosc2lz4hc' LZ4-HC, 'blosc2zstd' Zstandard, 'blosc2zlib' zlib. Additional codec-specific parameters (typesize, clevel, shuffle, nthreads) may be passed via _ArrayZipOptions_."
+          "description": "Compression codec identifier, or a 1-D array of codec identifiers. Note: zlib (RFC 1950) and gzip (RFC 1952) are distinct formats. Only Blosc2 (not Blosc v1) is supported. 'blosc2' defaults to the BloscLZ internal codec; 'blosc2lz4' selects LZ4, 'blosc2lz4hc' LZ4-HC, 'blosc2zstd' Zstandard, 'blosc2zlib' zlib. Additional codec-specific parameters (typesize, clevel, shuffle, nthreads) may be passed via _ArrayZipOptions_."
         },
         "_ArrayZipSize_": {
           "oneOf": [

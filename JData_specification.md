@@ -3,9 +3,9 @@ JData: A general-purpose data annotation and interchange format
 
 - **Copyright**: (C) Qianqian Fang (2011, 2015-2026) <q.fang at neu.edu>
 - **License**: Apache License, Version 2.0
-- **Version**: V1 (Draft-4)
-- **URL**: https://neurojson.org/jdata/draft4
-- **Status**: Under development
+- **Version**: V1 (Draft 5.preview)
+- **URL**: https://neurojson.org/jdata/
+- **Status**: Under development, last stable release is [Draft-4](https://neurojson.org/jdata/draft4)
 - **Development**: https://github.com/NeuroJSON/jdata
 - **Acknowledgment**: This project is supported by US National Institute of Health (NIH)
   grant [U24-NS124027 (NeuroJSON)](https://neurojson.org)
@@ -881,10 +881,10 @@ special matrix. The currently supported `"shapeid"` values include
 * `"diag"`: a diagonal matrix, can be a non-square matrix (optional `param1` 
   defines the length of the diagonal elements, must not be more than the smallest 
   value in the `_ArraySize_` vector)
-* `"upper"`: an upper triangular matrix (2-D only, may be non-square: the entries with
-    column index >= row index)
-* `"lower"`: a lower triangular matrix (2-D only, may be non-square: the entries with
-    row index >= column index)
+* `"upper"`: an upper triangular matrix (2-D only, may be non-square: the entries
+  with column index >= row index)
+* `"lower"`: a lower triangular matrix (2-D only, may be non-square: the entries
+  with row index >= column index)
 * `"uppersymm"`: a symmetric (square) matrix, only storing the upper triangle (2-D only)
 * `"lowersymm"`: a symmetric (square) matrix, only storing the lower triangle (2-D only)
 
@@ -1105,8 +1105,8 @@ Four additional nodes are added to the annotated array structure
 
 * **`_ArrayZipType_`**: (required) a case-insensitive string-valued leaflet identifying
   the compression codec, or a 1-D array of such strings when several codecs are applied
-  one after another (see "Several codecs" below).  To ensure unambiguous codec identification across parsers,
-  the normative identifiers follow the
+  one after another (see "Several codecs" below).  To ensure unambiguous codec
+  identification across parsers, the normative identifiers follow the
   [Numcodecs codec registry](https://numcodecs.readthedocs.io/en/stable/), which is
   also adopted by Zarr.  The recommended identifiers are:
 
@@ -1150,9 +1150,9 @@ Four additional nodes are added to the annotated array structure
   rules apply:
   - the JSON rule for `"_ArrayZipData_"` below considers the last codec applied (the first
     in the array): when it is `"base64"`, its text is stored as the string directly;
-  - a codec that needs the array's shape or element type, such as `"labelac"`,
-    `"slabelac"`, and the Blosc2 codecs (by their `typesize`), may only be the first codec applied
-    (the last in the array);
+  - a codec that needs the array's shape or element type, such as the Blosc2 codecs (by
+    their `typesize`) or a codec not listed above such as `"labelac"`, may only be the
+    first codec applied (the last in the array);
   - only the output of the first codec applied (the last in the array) has a size known
     from `"_ArrayZipSize_"`; a parser must decode the other steps without knowing their
     output size (for `"lz4"`, a raw block, into a buffer that grows);
