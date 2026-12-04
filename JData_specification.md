@@ -1145,7 +1145,7 @@ Four additional nodes are added to the annotated array structure
 * **`_ArrayZipData_`**: (required) in addition, the `"_ArrayData_"` node is replaced by 
   `"_ArrayZipData_"`. In the case of JSON-formatted JData files, 
   `"_ArrayZipData_"` has a string value storing the "Base64" encoded compressed 
-  byte-stream of the pre-processed array, unless the codec's output is already text: when
+  byte-stream of the pre-processed array, unless the output of the codec is already text: when
   the last codec applied is `"base64"`, its output is stored as the string directly (Base64
   is then applied once, by that codec). An `"identity"` payload is thus the Base64 text of
   the raw bytes, and so is a `"base64"` one. A parser may accept a sole `"base64"` payload
