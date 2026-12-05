@@ -204,6 +204,20 @@
         }
       ]
     },
+    "DataReplaceDef": {
+      "type": "object",
+      "title": "DataReplace",
+      "properties": {
+        "_DataReplace_": {
+          "type": "string",
+          "pattern": "^\\$[1-9][0-9]*$",
+          "description": "\"$k\": the k-th root after the document, a replacement record whose _DataInfo_._DataReplaces_ names this stub's path"
+        }
+      },
+      "required": ["_DataReplace_"],
+      "additionalProperties": false,
+      "description": "A stub standing for a value moved to a replacement record"
+    },
     "DataLinkDef": {
       "title": "DataLink",
       "description": "Reference to internal or external data",
@@ -394,7 +408,7 @@
             "minimum": 1
           },
           "minItems": 1,
-          "description": "Tile (chunk) shape for partitioning an array into independently compressible blocks. Two modes depending on array type: (1) Dense real/complex arrays: _ArrayChunks_ is in _ArraySize_ (original) order; the decoder computes tile counts as ceil(_ArraySize_ / _ArrayChunks_) and tiles the row-major permuted intermediate. (2) Non-dense arrays (sparse, complex-sparse, shaped, complex-shaped): _ArrayChunks_ is in _ArrayZipSize_ (processed) coordinate space; the decoder computes tile counts as ceil(_ArrayZipSize_ / _ArrayChunks_). When present, _ArrayZipData_ becomes a 1-D array of per-chunk payloads in row-major tile order. The last chunk along any dimension may be smaller than the declared shape."
+          "description": "Tile (chunk) shape for partitioning an array into independently compressible blocks (requires _ArrayZipType_, _ArrayZipSize_ and _ArrayZipData_). A single element [L] gives flat chunks: consecutive segments of L elements of the serialized pre-processed array. Otherwise, two modes depending on array type: (1) Dense real/complex arrays: _ArrayChunks_ is in _ArraySize_ (original) order; the decoder computes tile counts as ceil(_ArraySize_ / _ArrayChunks_) and tiles the row-major permuted intermediate. (2) Non-dense arrays (sparse, complex-sparse, shaped, complex-shaped): _ArrayChunks_ is in _ArrayZipSize_ (processed) coordinate space; the decoder computes tile counts as ceil(_ArrayZipSize_ / _ArrayChunks_). When present, _ArrayZipData_ becomes a 1-D array of per-chunk payloads in row-major tile order. The last chunk along any dimension may be smaller than the declared shape."
         },
         "_ArrayZipType_": {
           "oneOf": [
@@ -446,8 +460,33 @@
                     "description": "Base64-encoded compressed payload for one chunk"
                   },
                   {
-                    "$ref": "#/definitions/DataLinkDef",
+                    "type": "object",
+                    "properties": {
+                      "_DataLink_": {
+                        "$ref": "#/definitions/DataLinkDef"
+                      }
+                    },
+                    "required": ["_DataLink_"],
                     "description": "_DataLink_ reference to an externally stored chunk payload (enables distributed/lazy-loaded chunk storage)"
+                  },
+                  {
+                    "$ref": "#/definitions/DataReplaceDef",
+                    "description": "Stub of a chunk moved to a replacement record"
+                  },
+                  {
+                    "type": "null",
+                    "description": "Unwritten tile: every element is _ArrayFillValue_, or zero"
+                  },
+                  {
+                    "type": "number",
+                    "description": "Constant tile: every element is this value"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "description": "Raw tile: the tile's serialized buffer, uncompressed"
                   }
                 ]
               },
@@ -469,6 +508,20 @@
           "type": "object",
           "description": "Additional codec-specific parameters (e.g., for Blosc2: typesize, clevel, shuffle, nthreads)",
           "additionalProperties": true
+        },
+        "_ArrayChunkIndex_": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 2,
+          "description": "Byte offsets of the nchunks chunk elements, counted from the first byte of the _ArrayZipData_ list, followed by the offset of its closing bracket (nchunks + 1 entries); must appear before _ArrayZipData_"
+        },
+        "_ArrayZipPrecision_": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Informational: the number of significant mantissa bits kept when a floating-point array was truncated before compression"
         },
         "_ArrayShuffle_": {
           "type": "integer",

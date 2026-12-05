@@ -55,6 +55,7 @@ scalability of the generated data files.
             - [Special matrices](#special-matrices)
             - [Complex-valued special matrices](#complex-valued-special-matrices)
             - [Compressed array storage format](#compressed-array-storage-format)
+            - [Chunked array storage](#chunked-array-storage)
         + [Associative arrays or maps](#associative-arrays-or-maps)
         + [Tables](#tables)
         + [Enumerations](#enumerations)
@@ -67,6 +68,7 @@ scalability of the generated data files.
     * [Data query](#data-query)
 - [Converting Between JData Files](#converting-between-jdata-files)
 - [Data Referencing and Links](#data-referencing-and-links)
+    * [Replacement records](#replacement-records)
 - [Recommended File Specifiers](#recommended-file-specifiers)
 - [Summary](#summary)
 
@@ -340,7 +342,7 @@ Below is a short summary of the JData data annotation/storage keywords that can 
   `_ArrayData_`, `_ArrayLabel_`, `_ArrayCoords_`, `_ArrayUnits_`, `_ArrayFillValue_`,
   `_ArrayShape_`, `_ArrayOrder_`, `_ArrayChunks_`, `_ArrayZipType_`,
   `_ArrayZipSize_`, `_ArrayZipData_`, `_ArrayZipEndian_`, `_ArrayZipLevel_`,
-  `_ArrayZipOptions_`, `_ArrayShuffle_`
+  `_ArrayZipOptions_`, `_ArrayShuffle_`, `_ArrayZipPrecision_`, `_ArrayChunkIndex_`
 * **Hash/Map**: `_MapData_`
 * **Table**: `_TableData_`, `_TableCols_`, `_TableRows_`, `_TableRecords_`,
   `_TableIndex_`, `_TableSortOrder_`
@@ -352,6 +354,7 @@ Below is a short summary of the JData data annotation/storage keywords that can 
 * **Inline metadata**: `"item_name::Property1=value1,Property2=value2,...": ...`
 * **Metadata record**: `{"_DataInfo_":{...}}`, `{"_DataSchema_":{...}}`
 * **Data links and anchors**: `_DataLink_`, `_DataAnchor_`
+* **Replacement records**: `_DataReplace_`, `_DataReplaces_`
 
 ### Data Group Keywords
 
@@ -674,45 +677,9 @@ Here, the array annotation keywords are defined below:
   `65535` for a `uint16` array).  If both `"_ArrayFillValue_"` and `NaN` entries coexist
   in a floating-point array, both shall be treated as missing.
 * **`"_ArrayChunks_"`**: (optional) a 1-D integer array specifying the tile (chunk) shape
-  for partitioning the **pre-processed array** -- that is, the rectangular data buffer that
-  would otherwise be stored in `"_ArrayData_"` after any sparse, complex, or shape
-  transformations have been applied (see the [Compressed array storage format](#compressed-array-storage-format)
-  section for the definition of the pre-processed array).  The length of `"_ArrayChunks_"`
-  must equal the number of dimensions of the pre-processed array (1, 2, or 3), not
-  necessarily the number of logical dimensions in `"_ArraySize_"`.
-
-  Chunking at the pre-processed level ensures that each chunk is a self-contained
-  rectangular block that can be decompressed independently, without requiring knowledge
-  of `"_ArrayIsComplex_"`, `"_ArrayIsSparse_"`, or `"_ArrayShape_"`.  Those flags apply
-  only after all chunks have been reassembled into the full pre-processed array.
-
-  When `"_ArrayChunks_"` is present, `"_ArrayData_"` (or `"_ArrayZipData_"` for
-  compressed data) becomes a 1-D JSON array whose elements are the individual chunk
-  payloads, ordered in row-major (C) sequence across the pre-processed array dimensions.
-  The last chunk along any dimension may be smaller than the declared chunk shape if the
-  array extent is not evenly divisible.  `"_ArrayZipType_"`, when present, applies
-  uniformly to every chunk.  `"_ArrayZipSize_"` **must** be present alongside
-  `"_ArrayChunks_"` and stores the shape of the **full pre-processed array** (not the
-  chunk shape); the decoder uses it together with `"_ArrayChunks_"` to determine the
-  number of chunks per dimension (`ceil(_ArrayZipSize_ / _ArrayChunks_)`) and the
-  actual shape of each tile, including partial boundary tiles.  For example, a
-  100x100 array stored in 32x32 tiles with zlib compression:
-  ```
-    {
-        "_ArrayType_":    "single",
-        "_ArraySize_":    [100, 100],
-        "_ArrayChunks_":  [32, 32],
-        "_ArrayZipType_": "zlib",
-        "_ArrayZipSize_": [100, 100],
-        "_ArrayZipData_": [
-            "<base64-chunk-0-0>", "<base64-chunk-0-1>", "<base64-chunk-0-2>",
-            "<base64-chunk-0-3>", "<base64-chunk-1-0>", ...
-        ]
-    }
-  ```
-  The total number of chunks is `prod(ceil(_ArrayZipSize_ ./ _ArrayChunks_))` = 16
-  (4×4 tiles); the boundary tiles in the last row and column each have extent 4
-  (`100 - 3×32`) along the respective dimension.
+  for storing a compressed array as a list of chunks that can be decoded independently;
+  it requires `"_ArrayZipType_"`, `"_ArrayZipSize_"` and `"_ArrayZipData_"`. Its
+  interpretation is given in the [Chunked array storage](#chunked-array-storage) section.
 
 To facilitate the pre-allocation of the buffer for storage of the array in the parser, when
 an ordered object or map is used to store an array, it is recommended that the `"_ArrayType_"`,
@@ -1159,7 +1126,8 @@ Four additional nodes are added to the annotated array structure
   - `"_ArrayZipLevel_"` and `"_ArrayZipOptions_"`, when present, apply to every codec of
     the array;
   - `"_ArrayZipEndian_"` and `"_ArrayShuffle_"` apply to the bytes before the first codec
-    applied, and chunks (`"_ArrayChunks_"`) are each encoded by the whole sequence.
+    applied, and each chunk (see [Chunked array storage](#chunked-array-storage)) is encoded by
+    the whole sequence.
 
   Parsers that do not support several codecs reject an array-valued `"_ArrayZipType_"`.
 * **`_ArrayZipSize_`**: (required) the dimensions of the **pre-processed array**, i.e. the data
@@ -1197,11 +1165,174 @@ In addition, the following optional parameters may also be used
   with the absolute value as the bit-wise shuffle spacing.  `"_ArrayShuffle_"` must
   be applied, if present, **before** compression/encoding; an unshuffle operation must
   be applied upon decompression/decoding.
+* **`"_ArrayZipPrecision_"`**: (optional, informational) a positive integer, the number of
+  significant mantissa bits a writer kept when it truncated a floating-point array before
+  compression (as the truncate-precision filter of Blosc2 does). The stored values are
+  ordinary floating-point numbers, so decoders need not read it; it records that the data
+  are lossy.
 
 When a compressed array format is encoded in an ordered object, `"_ArrayZipType_"` and 
 `"_ArrayZipSize_"` is recommended to appear before `"_ArrayZipData_"`.
 
 `"_ArrayZipData_"` and `"_ArrayData_"` can not appear under the same parent node.
+
+##### Chunked array storage
+
+A compressed array may be stored as a list of **chunks** that can be decoded independently,
+each holding one rectangular tile of the array. Chunks allow random access to parts of an array, parallel
+encoding and decoding, partial (slice) reads and in-place updates of parts of a file. The
+tiling is described by `"_ArrayChunks_"`; everything else a reader needs is in the array's own
+annotation.
+
+In this section, a **dense array** is an annotated array without `"_ArrayIsSparse_"` and
+without `"_ArrayShape_"` (it may be complex); a **tile** is one rectangular block of the array
+given by `"_ArrayChunks_"`; a **chunk element** is one item of the `"_ArrayZipData_"` list,
+storing one tile; and a **slot** is the bytes from the start of a chunk element to the start
+of the next one (or to the closing `]` of the list), including any slack (see below).
+
+The following rules apply:
+
+1. **Presence.** When `"_ArrayChunks_"` is present, `"_ArrayZipType_"`, `"_ArrayZipSize_"`
+   and `"_ArrayZipData_"` must also be present, and `"_ArrayZipData_"` must be a 1-D list
+   holding one chunk element per tile. An array is stored in chunks without compression by
+   using the `"identity"` codec.
+2. **Flat chunks.** When `"_ArrayChunks_"` has a single element `[L]`, the tiles are
+   consecutive segments of `L` elements of the serialized pre-processed array (the buffer
+   `"_ArrayZipSize_"` describes, in row-major order), whatever the number of dimensions of
+   `"_ArrayZipSize_"`. The last segment may be shorter. There are
+   `ceil(prod(_ArrayZipSize_) / L)` chunks.
+3. **N-D tiles of a dense array.** When `"_ArrayChunks_"` has two or more elements and the
+   array is dense:
+   - `"_ArrayChunks_"` is given in the coordinates of `"_ArraySize_"`, the logical array. It
+     may have fewer elements than `"_ArraySize_"`: missing trailing entries take the full
+     extent of their dimension. Entries larger than the extent are clamped to it. Any number
+     of dimensions is allowed.
+   - `"_ArrayZipSize_"` keeps its usual value for a dense array: `[1, N]`, or `[2, N]` when
+     complex, where `N` is the number of elements.
+   - The tile grid has `ceil(_ArraySize_[d] / _ArrayChunks_[d])` tiles along dimension `d`.
+     Boundary tiles are smaller, with extent `_ArraySize_[d] - (count[d] - 1) * _ArrayChunks_[d]`,
+     where `count[d]` is the number of tiles along `d`.
+   - Chunk elements are listed in row-major order of the tile grid (the last dimension varies
+     fastest), and each tile is serialized as a 1-D buffer in row-major order of the tile's
+     own extent. For a complex array, a tile's buffer is the real parts of the tile followed
+     by its imaginary parts.
+   - When `"_ArrayOrder_"` is column-major, both the grid order and the in-tile order are
+     column-major.
+4. **N-D tiles of a non-dense array.** For a sparse or shaped array, `"_ArrayChunks_"` is given
+   in the coordinates of `"_ArrayZipSize_"`, the pre-processed array (1 to 3 dimensions), so
+   that each chunk can be decoded without knowing `"_ArrayIsComplex_"`, `"_ArrayIsSparse_"` or
+   `"_ArrayShape_"`; those apply after the chunks are reassembled into the pre-processed
+   array. The grid, the order and the boundary tiles follow rule 3 with `"_ArrayZipSize_"` in
+   place of `"_ArraySize_"`.
+5. **Per-chunk pipeline.** Every tile is encoded on its own, in this order: serialized (rules
+   2 to 4), byte-ordered as `"_ArrayZipEndian_"`, shuffled by `"_ArrayShuffle_"`, then encoded
+   by the codec(s) of `"_ArrayZipType_"` with `"_ArrayZipLevel_"` and `"_ArrayZipOptions_"`.
+   All of these keys apply to every chunk alike; a codec that needs the array's shape uses the
+   tile's shape. A decoder reverses the pipeline for each chunk; chunks can be decoded in any
+   order, and in parallel.
+6. **Chunk elements.** A chunk element is one of
+   - a **compressed chunk**: in JSON, a string, following the rules for `"_ArrayZipData_"` in
+     the [Compressed array storage format](#compressed-array-storage-format) section (the
+     Base64 text of the encoded bytes, or the output itself when the last codec applied is
+     `"base64"`); in BJData, the encoded bytes as a strongly typed `uint8` array
+     (`[[][$][U][#]`);
+   - a `"_DataLink_"` object (see [Data Referencing and Links](#data-referencing-and-links))
+     whose target is a compressed chunk, allowing chunks to be stored outside the document;
+   - a `"_DataReplace_"` stub (see [Replacement records](#replacement-records)) whose record
+     holds a chunk element;
+   - a special or raw chunk (see below).
+
+   Any other value is an error.
+
+For example, a 100x100 single-precision array stored in 32x32 tiles with zlib compression
+```
+    {
+        "_ArrayType_":    "single",
+        "_ArraySize_":    [100, 100],
+        "_ArrayChunks_":  [32, 32],
+        "_ArrayZipType_": "zlib",
+        "_ArrayZipSize_": [1, 10000],
+        "_ArrayZipData_": [
+            "<base64-chunk-0-0>", "<base64-chunk-0-1>", "<base64-chunk-0-2>",
+            "<base64-chunk-0-3>", "<base64-chunk-1-0>", ...
+        ]
+    }
+```
+has `4 x 4 = 16` chunks; the boundary tiles in the last row and column of the grid have
+extent 4 (`100 - 3*32`) along the respective dimension. With `"_ArrayChunks_": [32]`, the
+same array would instead be stored as `ceil(10000/32) = 313` flat chunks of 32 elements.
+
+The following optional features make chunked arrays faster to access and to update.
+
+* **`"_ArrayChunkIndex_"`**: (optional) a 1-D unsigned integer array of `nchunks + 1`
+  entries, giving the byte offset of each chunk element, counted from the first byte of the
+  `"_ArrayZipData_"` value (its `[`); the last entry is the offset of the list's closing
+  `]`, so that slot `k` spans `[index[k], index[k+1])`. It lets a reader find a chunk
+  without walking the headers of the chunks before it.
+  - It must appear before `"_ArrayZipData_"`.
+  - Offsets refer to the serialization of the file they are in. A converter that
+    re-serializes the array (BJData to JSON, or a reformat) must recompute or drop the index.
+  - In BJData it should be stored as a strongly typed `uint64` array (`[[][$][M][#]`), and in
+    JSON as numbers padded with spaces to a fixed width (as JSON-Mmap pads its locators), so
+    that it can be rewritten in place.
+  - A reader must check that the byte at each offset it uses starts a valid chunk element, and
+    that the number of entries matches the tile grid; if not, it ignores the index and scans
+    the list. Readers that do not support the index ignore it.
+* **Slack.** A writer may leave unused bytes after any chunk element: in BJData, a run of
+  [no-op](https://github.com/NeuroJSON/bjdata/blob/master/Binary_JData_Specification.md#value_noop)
+  markers (`[N]`), which BJData readers skip; in JSON, white space before the separating comma
+  (or the closing `]`). A chunk may then be replaced in place when its new element fits its
+  slot: the writer writes the new element at the start of the slot and fills the rest with
+  slack, so that the slots, and the index, do not change. When the new element does not fit,
+  it is moved to a [replacement record](#replacement-records) and the slot holds the stub.
+  To let a chunk change size in place, a writer should write every chunk header with a
+  fixed-width count (`[[][$][U][#][L]`, an 8-byte count) and leave some slack after each chunk
+  (for example 1/16 of its size, at least 64 bytes).
+* **Special and raw chunks.** A chunk element that is not a compressed chunk, a
+  `"_DataLink_"` or a `"_DataReplace_"` stub stores its tile without compression:
+  - a **constant tile** is a numeric scalar `v`: every element of the tile is `v` (for a
+    complex array, the real parts are `v` and the imaginary parts zero). In JSON, `NaN` and
+    infinities use the `"_NaN_"` and `"_Inf_"` forms of [Special constants](#special-constants);
+  - an **unwritten tile** is `null`: every element is `"_ArrayFillValue_"` when present, and
+    zero otherwise. This lets a writer create a large array and fill its tiles later, and
+    stores empty regions at no cost;
+  - a **raw tile** is the tile's serialized buffer (rules 2 to 4) as numbers, without byte
+    reordering, shuffling or compression: in JSON, an array of numbers; in BJData, a strongly
+    typed array of the element type of `"_ArrayType_"`. Raw tiles are not allowed in BJData
+    for `uint8`, `char` and `logical` arrays, where they could not be told apart from
+    compressed chunks. Unlike the `"identity"` codec, which applies to every chunk of the
+    array, a raw tile is an exception for one chunk, such as one that compression does not
+    shrink.
+
+  Readers that do not support special and raw chunks fail with an error rather than return
+  wrong data; writers that need such readers to read their files must not use them.
+
+For example, a 100x200x300 single-precision array in 2x2x1 tiles of 50x100x300, compressed
+by `"zstd"` with a 4-byte shuffle, with one tile not yet written and one constant tile, may be
+stored as
+```
+    {
+        "_ArrayType_":       "single",
+        "_ArraySize_":       [100, 200, 300],
+        "_ArrayChunks_":     [50, 100],
+        "_ArrayZipType_":    "zstd",
+        "_ArrayZipSize_":    [1, 6000000],
+        "_ArrayShuffle_":    4,
+        "_ArrayFillValue_":  -1,
+        "_ArrayChunkIndex_": [     10, 2731564, 2731579, 2731594, 5463130],
+        "_ArrayZipData_": [
+            "KLUv/WBQAQ...",
+            null ,
+            0.5  ,
+            "KLUv/WBQAQ..."
+        ]
+    }
+```
+where `"_ArrayChunks_": [50, 100]` takes the full extent (300) of the third dimension, the
+second tile reads as all `-1`, the third as all `0.5`, and the index values are illustrative.
+In BJData, the same list may be stored as
+`[[] [[][$][U][#][L]<len0><bytes0> [N][N]... [Z] [N][N]... [d]<0.5> [N][N]... [[][$][U][#][L]<len3><bytes3> []]`,
+with `"_ArrayChunkIndex_"` as a strongly typed `uint64` array of 5 offsets.
 
 #### Associative arrays or maps
 
@@ -1962,6 +2093,46 @@ a local node, as shown in the `"local_link2"` example above. A compact indexing 
 (eliminating singlet dimensions) can be represented by a pair of double-square-brackets, 
 i.e. 1-level nested vector, as shown in the `"local_compact_link3"` example above. The 
 behaviors of other types of data link values are not specified.
+
+### Replacement records
+
+When a value in a file is updated in place (for example, through a
+[JSON-Mmap](https://github.com/NeuroJSON/jsonmmap) locator) and the new value no longer fits
+the bytes of the old one, the new value may be appended to the file as a new root-level
+object, a **replacement record**, and its old place overwritten with a short **stub**:
+```
+    old place:   {"_DataReplace_": "$1"}
+    new root:    {"_DataInfo_": {"_DataReplaces_": "$.img._ArrayZipData_[17]"}, "_DataRecord_": <the value>}
+```
+The following rules apply:
+
+- **Reference.** The value of `"_DataReplace_"` is a string `"$k"`, with `k` a positive
+  integer: the `k`-th root after the document. The document is the first root-level object
+  that is neither a JSON-Mmap table nor a replacement record. No other form (JSONPath,
+  anchor or index vector) is allowed. When a JSON-Mmap table locates the record, it is found
+  directly; otherwise by skipping `k` roots.
+- **Back-pointer.** The record's `"_DataInfo_"` holds `"_DataReplaces_"`, the absolute JSONPath
+  of the place it replaces, as a singular query (names and single indices only: no
+  wildcards, slices, filters or recursive descent).
+- **Mandatory.** A stub is not data: it stands for the value of the record it names. A reader
+  must resolve it, and must report an error rather than return the stub. A reader must check
+  the back-pointer: a stub whose record does not name the stub's own path is an error.
+- **Exclusive.** A replacement record belongs to the one stub that names it, and must not be
+  the target of a `"_DataLink_"`. A writer may therefore rewrite the record's value in place
+  (when it fits) or replace the record.
+- **One hop.** A record's value must not itself be a stub.
+- **Expiry.** A record is live while the stub at its `"_DataReplaces_"` path names it; any other
+  record has expired. Replacement records are not documents: a reader of a CJSON file does not
+  return them as root-level data, and a rewrite of the file drops the expired ones.
+- **Order of writes.** A writer writes the record first, then the stub, then the JSON-Mmap
+  table (if any). A crash at any point leaves the old value readable, as an unfinished record
+  has expired.
+
+A file holding stubs can be returned to its compact form by rewriting it from its live content
+(each stub replaced by its record's value, the records dropped). Readers that do not support
+replacement records read a stub as an ordinary object; in a chunked array, they meet an object
+where a chunk is expected and fail with an error rather than misread it.
+
 
 Recommended File Specifiers
 ------------------------------
