@@ -738,7 +738,7 @@ Some earlier writers stored one element per UTF-16 code unit (or a byte of it). 
 read such data, a parser may read a row whose elements are not all bytes (0 to 255)
 forming valid UTF-8 as one Unicode code point per element, joining UTF-16 surrogate
 pairs and replacing an unpaired surrogate, or a value that is not a code point, by
-U+FFFD. Valid UTF-8 shall always be read as UTF-8.
+`U+FFFD`. Valid UTF-8 shall always be read as UTF-8.
 
 The following aliases are accepted for the three floating-point types to improve
 interoperability with Apache Arrow, NumPy, and related toolchains:
