@@ -711,11 +711,34 @@ The first 8 data types are considered "integer" types, and the last three types 
 In addition, the below types can be used as aliases in an annotated array format:
 
 * **byte**: byte arrays (8-bit), `[B]` in BJData, no correspondence in UBJSON
-* **char**: character arrays (8-bit), `[C]` in BJData/UBJSON
+* **char**: character arrays (8-bit), `[C]` in BJData/UBJSON; the elements are the UTF-8 bytes of the text
 * **logical**: logical arrays (8-bit), `[T]`/`[F]` in BJData/UBJSON
 
 If the above aliases are used, a parser may optionally convert the enclosed
 `uint8` data to byte, character or logical arrays (1-byte).
+
+The elements of a `char` array are the bytes of its text in the UTF-8 encoding
+(RFC 3629), not its characters: a character outside ASCII takes 2 to 4 elements,
+and `"_ArraySize_"` counts bytes. For example, the text `aéb😀`, made of `a`, `é`
+(2 bytes), `b` and `😀` (4 bytes), is stored as
+```
+{
+    "_ArrayType_": "char",
+    "_ArraySize_": [1,8],
+    "_ArrayData_": [97,195,169,98,240,159,152,128]
+}
+```
+In a 2-D `char` array, each row is one text, so all rows must have the same number
+of bytes; texts whose UTF-8 lengths differ shall be stored as an array of strings
+instead. A writer whose native characters are not UTF-8 bytes (such as the UTF-16
+code units of MATLAB) shall convert the text to UTF-8 before storing it, and count
+the bytes in `"_ArraySize_"`.
+
+Some earlier writers stored one element per UTF-16 code unit (or a byte of it). To
+read such data, a parser may read a row whose elements are not all bytes (0 to 255)
+forming valid UTF-8 as one Unicode code point per element, joining UTF-16 surrogate
+pairs and replacing an unpaired surrogate, or a value that is not a code point, by
+U+FFFD. Valid UTF-8 shall always be read as UTF-8.
 
 The following aliases are accepted for the three floating-point types to improve
 interoperability with Apache Arrow, NumPy, and related toolchains:
